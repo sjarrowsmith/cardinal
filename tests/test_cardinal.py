@@ -217,6 +217,19 @@ def test_coordinates_from_a_dictionary_or_stationxml(tmp_path):
                 for tr in out] == list(places.values())
 
 
+def test_elements_told_apart_by_location_code():
+    st = plane_wave(77, 0.34)
+    for n, tr in enumerate(st):
+        tr.stats.station, tr.stats.location = "WHT", f"{n + 1:02d}"
+    out = cardinal.load(st, remove="WHT.02")
+    assert [tr.stats.station for tr in out] == ["WHT.01", "WHT.03", "WHT.04", "WHT.05"]
+    places = {f"WHT.{n:02d}": (40 + n / 100, -110) for n in range(1, 6)}
+    assert cardinal.load(st, places)[2].stats.coordinates.latitude == pytest.approx(40.03)
+    st[1].stats.coordinates = st[0].stats.coordinates
+    with pytest.raises(ValueError, match="same place"):
+        cardinal.load(st)
+
+
 def test_gap_is_filled_and_sac_headers_kept():
     st = plane_wave(77, 0.34)
     for tr in st:

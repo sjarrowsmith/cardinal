@@ -47,7 +47,16 @@ def download(network, station, channel, start, end, provider="IRIS", location="*
     return st
 
 
-def _coordinates(sites, st):
+def _element_names(st):
+    """Name of each element by trace id: the station code, with the location code (WHT.01) if
+    the elements share a station code."""
+    ids = {(tr.stats.network, tr.stats.station, tr.stats.location) for tr in st}
+    shared = len({station for _, station, _ in ids}) < len({key[1:] for key in ids})
+    return {tr.id: f"{tr.stats.station}.{tr.stats.location}" if shared else tr.stats.station
+            for tr in st}
+
+
+def _coordinates(sites, st, names):
     """Coordinates of the elements of st, as a table, from any form that `load` accepts."""
     if isinstance(sites, dict):
         rows = {name: list(place) + [0.0] * (3 - len(place)) for name, place in sites.items()}
@@ -67,7 +76,7 @@ def _coordinates(sites, st):
                 continue
             place = dict(latitude=stations[0].latitude, longitude=stations[0].longitude,
                          elevation=stations[0].elevation)
-        rows[tr.stats.station] = {"latitude": place["latitude"], "longitude": place["longitude"],
+        rows[names[tr.id]] = {"latitude": place["latitude"], "longitude": place["longitude"],
                                   "elevation": (place["elevation"] or 0.0) / 1000}
     return pd.DataFrame.from_dict(rows, orient="index")
 
@@ -91,7 +100,8 @@ def load(data, sites=None, channel=None, start=None, end=None, remove=(), scale=
         data already carry coordinates (SAC headers or stats.coordinates).
     channel : keep only this channel, such as "BDF". Needed if the file holds several.
     start, end : keep only this time range (UTC, such as "2016-06-02T11:15:00").
-    remove : names of elements to leave out.
+    remove : names of elements to leave out. If elements share a station code, they are named
+        with their location code, such as "WHT.01".
     scale : multiply the data by this, such as 1/32527 to turn counts into pascals.
 
     Returns an ObsPy Stream with one trace per element and coordinates attached.
@@ -100,10 +110,11 @@ def load(data, sites=None, channel=None, start=None, end=None, remove=(), scale=
     if channel is not None:
         st = st.select(channel=channel)
     unwanted = {remove} if isinstance(remove, str) else set(remove)
-    unknown = unwanted - {tr.stats.station for tr in st}
+    names = _element_names(st)
+    unknown = unwanted - set(names.values())
     if unknown:
         raise ValueError(f"cannot remove {', '.join(sorted(unknown))}: not in the data")
-    st.traces = [tr for tr in st if tr.stats.station not in unwanted]
+    st.traces = [tr for tr in st if names[tr.id] not in unwanted]
     if not st:
         raise ValueError("no data left" + (f" for channel {channel!r}" if channel else ""))
     channels = sorted({tr.stats.channel for tr in st})
@@ -112,13 +123,13 @@ def load(data, sites=None, channel=None, start=None, end=None, remove=(), scale=
                          "choose one with channel=...")
 
     if sites is not None:
-        table = _coordinates(sites, st)
-        missing = sorted({tr.stats.station for tr in st} - set(table.index))
+        table = _coordinates(sites, st, names)
+        missing = sorted({names[tr.id] for tr in st} - set(table.index))
         if missing:
             raise ValueError(f"no coordinates given for {', '.join(missing)}")
         for tr in st:
             tr.stats.coordinates = AttribDict(
-                {key: float(value) for key, value in table.loc[tr.stats.station].items()})
+                {key: float(value) for key, value in table.loc[names[tr.id]].items()})
     for tr in st:
         latitude_longitude(tr)  # raises an error if a trace has no coordinates
 
@@ -136,9 +147,18 @@ def load(data, sites=None, channel=None, start=None, end=None, remove=(), scale=
             tr.stats.coordinates = coordinates[tr.id]
         if sac[tr.id] is not None:
             tr.stats.sac = sac[tr.id]
-    names = [tr.stats.station for tr in st]
-    if len(set(names)) < len(names):
-        raise ValueError("some elements appear more than once (different networks or locations)")
+    found = [names[tr.id] for tr in st]
+    if len(set(found)) < len(found):
+        raise ValueError("some elements appear more than once, from different networks")
+    for tr, name in zip(st, found):
+        if name != tr.stats.station:                # elements told apart by location code
+            twins = [other for other, place in zip(found, map(latitude_longitude, st))
+                     if other != name and place == latitude_longitude(tr)]
+            if twins:
+                raise ValueError(f"{name} and {twins[0]} are at the same place: leave one out "
+                                 "with remove=...")
+    for tr, name in zip(st, found):
+        tr.stats.station = name
 
     # The time range that every element covers
     t0 = max([tr.stats.starttime for tr in st] + ([UTCDateTime(start)] if start else []))
