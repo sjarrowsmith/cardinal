@@ -192,7 +192,7 @@ def test_plot(tmp_path):
     import matplotlib
     matplotlib.use("Agg")
     result = cardinal.process(plane_wave(359, 0.34), fmin=0.5, fmax=2)
-    for n, options in enumerate([{}, dict(show_all=True), dict(source=(45, -110)),
+    for n, options in enumerate([{}, dict(show_all=True), dict(outline=False), dict(source=(45, -110)),
                                  dict(baz_range=(330, 30)), dict(min_pixels=10**6)]):
         result.plot(show=False, filename=tmp_path / f"{n}.png", **options)
         assert (tmp_path / f"{n}.png").stat().st_size > 10000

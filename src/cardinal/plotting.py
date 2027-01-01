@@ -3,11 +3,16 @@
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.collections import LineCollection
 from obspy.geodetics import gps2dist_azimuth
+from scipy.ndimage import binary_closing
 
 from .data import array_centre
 
 VELOCITY_RANGE = {"infrasound": (0.25, 0.5), "seismic": (1.5, 8.0)}
+
+# Outlines of detections, used in turn: colours that stand out from the colour maps
+OUTLINES = ["#e6194b", "#000000", "#f58231", "#4363d8", "#f032e6", "#8b4513"]
 
 
 def _edges(centres):
@@ -15,12 +20,27 @@ def _edges(centres):
     return np.concatenate([[2 * centres[0] - middle[0]], middle, [2 * centres[-1] - middle[-1]]])
 
 
-def plot(result, show_all=False, source=None, bandpass=None, baz_range=None, velocity_range=None,
+def _outline(labels, number, days, freqs):
+    """Line segments round the pixels of one detection, bridging small gaps between them."""
+    member = labels == number
+    shape = np.pad(member, ((3, 3), (5, 5)))
+    shape = binary_closing(shape, np.ones((3, 7)))[3:-3, 5:-5]
+    shape = (shape | member) & ((labels == number) | (labels < 0))  # not over other detections
+    padded = np.pad(shape, 1)
+    f, t = np.nonzero(padded[1:, 1:-1] != padded[:-1, 1:-1])        # edges along time
+    along = [((days[j], freqs[i]), (days[j + 1], freqs[i])) for i, j in zip(f, t)]
+    f, t = np.nonzero(padded[1:-1, 1:] != padded[1:-1, :-1])        # edges along frequency
+    return along + [((days[j], freqs[i]), (days[j], freqs[i + 1])) for i, j in zip(f, t)]
+
+
+def plot(result, show_all=False, outline=True, source=None, bandpass=None, baz_range=None, velocity_range=None,
          units=None, title=None, filename=None, show=True, **settings):
     """Plot the waveform with back azimuth, velocity and semblance against time and frequency.
 
     show_all : by default only pixels that belong to a detection are drawn, and each detection
         is numbered to match its row in the table. True draws every pixel above min_semblance.
+    outline : draw a line round each detection, in the colour of its number. Pieces with the
+        same colour and number belong together.
     source : (latitude, longitude) of a known source. Its back azimuth is marked on the
         colour bar, and colours are centred on it.
     bandpass : (low, high) in Hz for the waveform. Default: the range processed.
@@ -100,15 +120,20 @@ def plot(result, show_all=False, source=None, bandpass=None, baz_range=None, vel
     if expected is not None and low <= expected <= high:
         bars[1].axhline(expected, color="r", lw=2)
 
-    if not show_all:
-        for number, row in table.iterrows():
-            for ax in left[1:]:
-                ax.annotate(str(number), (days[0] + (row.start - edges[0]) / 86400, row.fmax),
-                            xytext=(0, 6), textcoords="offset points", fontsize=10,
-                            fontweight="bold")
-        if table.empty:
-            left[2].text(0.5, 0.5, "No detections with these settings", ha="center", va="center",
-                         transform=left[2].transAxes)
+    for number, row in table.iterrows():
+        colour = OUTLINES[number % len(OUTLINES)] if outline else "k"
+        segments = _outline(labels, number, days, freqs) if outline else []
+        for ax in left[1:]:
+            ax.add_collection(LineCollection(segments, colors=colour, linewidths=1.3,
+                                             capstyle="projecting"), autolim=False)
+            # Number the detection above its first pixels
+            first = np.flatnonzero((labels == number).any(axis=0))[0]
+            top = np.flatnonzero((labels == number)[:, first:first + 8].any(axis=1))[-1]
+            ax.annotate(str(number), (days[first], freqs[top + 1]), xytext=(0, 3),
+                        textcoords="offset points", fontsize=11, fontweight="bold", color=colour)
+    if table.empty and not show_all:
+        left[2].text(0.5, 0.5, "No detections with these settings", ha="center", va="center",
+                     transform=left[2].transAxes)
 
     left[0].set_xlim(days[0], days[-1])
     left[-1].xaxis.set_major_locator(mdates.AutoDateLocator(minticks=5, maxticks=10))

@@ -76,6 +76,7 @@ their own units; use `scale` to convert them.
 | drop small detections, or keep them | `result.detections(min_pixels=100)` |
 | split arrivals that were joined together | `result.detections(distance=1)` |
 | see every coherent window, grouped or not | `result.plot(show_all=True)` |
+| leave out the outlines round detections | `result.plot(outline=False)` |
 | mark the direction of a known source | `result.plot(source=(33.8, -110.9))` |
 | choose your own windows | `cardinal.process(st, 0.1, 9, windows=(20, 100))` |
 | use the PMCC bands | `cardinal.process(st, bands=cardinal.pmcc_bands())` |
