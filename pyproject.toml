@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cardinal-arrays"
+version = "2.0.0.dev0"
+description = "Seismic and infrasound array processing"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    {name = "Stephen Arrowsmith"},
+    {name = "Miro Ronac Giannone"},
+    {name = "Jonathan Reiter"},
+]
+dependencies = ["numpy", "scipy", "pandas", "matplotlib", "obspy", "numba"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Repository = "https://github.com/sjarrowsmith/cardinal"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,19 @@
+# caches and system files
+__pycache__/
+*.pyc
+*.nbc
+*.nbi
+.DS_Store
+.ipynb_checkpoints/
+.pytest_cache/
+.cardinal_cache/
+
+# builds and environments
+build/
+dist/
+*.egg-info/
+.venv/
+
+# editors
+.vscode/
+.idea/

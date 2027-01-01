@@ -1,33 +1,114 @@
 # Cardinal
-Seismic and geoacoustic array processing
 
-## Installing
-To install and activate Cardinal:
-Navigate to Cardinal directory
-- conda env create -f cardinal_env.yml
-- conda activate cardinal or source activate cardinal
-- pip install tensorflow==2.19.0
-- pip install cx_Oracle
-- pip install oracledb
-- pip install numba
+Seismic and infrasound array processing in Python. Give it a recording from an array, and it
+finds the signals that crossed it: when they arrived, from which direction and how fast.
 
-If you encounter conflicts during install, run these first:
-- conda config --add channels conda-forge
-- conda config --add channels defaults
-- conda config --set channel_priority flexible
+> **Version 2 is in development on this branch.** Version 1 is on the
+> [`v1`](https://github.com/sjarrowsmith/cardinal/tree/v1) branch, and its code is in
+> [`legacy/`](legacy) here until everything has been carried over.
 
-## Run Cardinal
-Navigate to Cardinal directory via terminal
-#### Jupyter Notebook (bolide examples at IMS station)
-- jupyter nbclassic&
-#### Command-Line Client (earthquake example at PFO array)
-- python run_cardinal.py --paramfile cl_cardinal_params.json --starttime 2015-01-03T13:47:00 --endtime 2015-01-03T13:49:00
+![The 2016 Arizona bolide recorded at I57US](docs/bolide.png)
 
-## Examples
-The notebook provided, 1_Bolide_Infrasound.ipynb, outlines how to implement Cardinal's algorithm on example bolide events.
+## Install
 
-## Algorithm
-1. Segmentor
-2. Adaptive Array
-3. Array Processor
-4. Aggregator
+Python 3.10 or later:
+
+```bash
+git clone -b v2 https://github.com/sjarrowsmith/cardinal.git
+cd cardinal
+pip install .
+```
+
+## Quick start
+
+This downloads a recording of the 2014 Antares rocket explosion from IRIS and finds its arrivals
+on Bermuda, 1155 km away:
+
+```python
+import cardinal
+
+st = cardinal.download("IM", "I51*", "BDF", "2014-10-28T23:15:00", "2014-10-28T23:45:00",
+                       remove="I51H1")     # a noisy element
+result = cardinal.process(st, fmin=0.1, fmax=9)
+
+print(result.detections())                 # table of arrivals
+result.plot(source=(37.83, -75.49))        # with the direction of the launch pad marked
+```
+
+The same lines are in [`examples/antares.py`](examples/antares.py). The figure above is from
+[`examples/bolide.py`](examples/bolide.py), which uses data that come with Cardinal.
+
+## Using your own data
+
+If you already have the data, use `load` in place of `download`. The first argument is a file that
+ObsPy can read (`"day1/*.sac"` works too) or an ObsPy Stream. The second says where the elements are:
+
+```python
+st = cardinal.load("waveforms.mseed", "stations.xml")            # StationXML
+st = cardinal.load("waveforms.mseed", {"S0": (35.10, -97.50),    # latitude, longitude
+                                       "S1": (35.11, -97.51),
+                                       "S2": (35.10, -97.52)})
+st = cardinal.load("waveforms.mseed", "array.site")              # text: name, lat, lon, elevation
+st = cardinal.load("*.sac")                                      # already in the SAC headers
+```
+
+If a file holds more than one channel, choose one with `channel="BDF"`. `load` leaves the data in
+their own units; use `scale` to convert them.
+
+**Seismic arrays.** Add `signal="seismic"` to `process`.
+
+## How it works
+
+1. **Frequency bands.** The recording is split into third-octave bands, with longer time windows
+   at lower frequencies.
+2. **F-K analysis.** In each band and time window, Cardinal finds the slowness that best lines up
+   the traces. This gives back azimuth, trace velocity and semblance (how alike the aligned
+   traces are, from 0 to 1).
+3. **Detections.** Neighbouring windows and bands with high semblance and similar back azimuth
+   are grouped, and each large enough group is a detection.
+
+## Adjusting it
+
+| To... | use |
+|---|---|
+| be stricter about what counts as coherent | `result.detections(min_semblance=0.7)` |
+| adapt the threshold to the noise in each band | `result.detections(top=0.1)` (keeps the top 10%) |
+| drop small detections, or keep them | `result.detections(min_pixels=100)` |
+| split arrivals that were joined together | `result.detections(distance=1)` |
+| see every coherent window, grouped or not | `result.plot(show_all=True)` |
+| mark the direction of a known source | `result.plot(source=(33.8, -110.9))` |
+| choose your own windows | `cardinal.process(st, 0.1, 9, windows=(20, 100))` |
+| use the PMCC bands | `cardinal.process(st, bands=cardinal.pmcc_bands())` |
+
+`result.plot` takes the same settings as `result.detections`. The arrays behind the figure are
+`result.time`, `result.baz`, `result.velocity` and `result.semblance`. For all the options, see
+`help(cardinal.process)` and `help(cardinal.find_families)`.
+
+At the lowest frequencies a window holds only a few cycles, and semblance can be high by chance.
+Treat detections that appear only there with care.
+
+## Changes from version 1
+
+- The slowness grid for infrasound is finer: 0.072 s/km instead of 0.18 s/km.
+- Arrivals from due north are no longer split in two where back azimuth jumps from 360° to 0°.
+- Windows with zero slowness, which have no direction, are left out of detections.
+- TensorFlow and Dask are not needed.
+
+Otherwise the bands, F-K analysis and grouping follow version 1, and the tests check them against it.
+
+| Version 1 | Version 2 |
+|---|---|
+| `get_waveforms(...)`, `get_stream_with_coords(...)` in the notebooks | `cardinal.download(...)` |
+| `plot_array_data(...)`, `append_location_info(...)` | `cardinal.load(...)` |
+| `make_custom_fbands(...)`, `sliding_time_array_fk_multifreq(...)` | `cardinal.process(...)` |
+| `make_families(...)`, `df_families(...)` | `result.detections(...)` |
+| `plot_sliding_window_multifreq(...)` | `result.plot(...)` |
+| `semblance_threshold`, `p_threshold` | `min_semblance`, `top` |
+| `dist_threshold`, `sigma_t`, `sigma_f`, `sigma_b` | `distance`, `sigma_time`, `sigma_freq`, `sigma_baz` |
+
+Not carried over yet: the adaptive array, beams and spectra, array response plots, the
+Oracle and Korean data servers, and the command line.
+
+## Authors
+
+Stephen Arrowsmith, Miro Ronac Giannone and Jonathan Reiter.
