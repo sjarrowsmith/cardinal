@@ -95,8 +95,8 @@ class Result:
     def detections(self, **settings):
         """Table of detections, one row per arrival.
 
-        Takes the settings of `find_families`; the ones to try first are min_semblance and
-        min_pixels. Columns: start and end (UTC, centres of the first and last windows), fmin
+        Takes the settings of `find_families`; the ones to try first are min_semblance, core
+        and min_pixels. Columns: start and end (UTC, centres of the first and last windows), fmin
         and fmax (Hz), baz and baz_std (degrees), velocity and velocity_std (km/s), semblance
         (largest) and pixels. baz and velocity are medians, so a few stray pixels hardly move
         them, but the standard deviations do feel them.

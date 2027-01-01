@@ -137,8 +137,8 @@ def test_fk_matches_v1(name):
 
 
 @pytest.mark.parametrize("v1_name, settings", [
-    ("det_default", {}),
-    ("det_percentile", dict(distance=1, min_pixels=100, sigma_baz=10, top=0.075)),
+    ("det_default", dict(core=None)),
+    ("det_percentile", dict(core=None, distance=1, min_pixels=100, sigma_baz=10, top=0.075)),
 ])
 def test_families_match_v1(v1_name, settings):
     ref = v1_reference("I57US")
@@ -155,9 +155,25 @@ def test_arrival_from_north_is_one_family():
     """v1 split the 2015 Alaska bolide in two, at 356 and 1 degrees."""
     ref = v1_reference("I53US")
     bands = cardinal.make_bands(0.02, 11, windows=(30, 335.4))
-    table, _ = cardinal.find_families(ref["T"], ref["B"], ref["V"], ref["S"], bands)
+    table, _ = cardinal.find_families(ref["T"], ref["B"], ref["V"], ref["S"], bands, core=None)
     north = (table.baz > 350) | (table.baz < 10)
     assert north.sum() == 1
+
+
+def test_phases_are_separated_but_kept_whole():
+    """The three main arrivals of the 2016 bolide, which v1's settings join into one."""
+    data = BOLIDES / "I57US"
+    st = cardinal.load(data / "I57US.mseed", data / "is57.site", channel="BDF",
+                       start="2016-06-02T11:15", end="2016-06-02T11:45")
+    result = cardinal.process(st, fmin=0.1, fmax=9)
+    joined, labels = result.families(core=None)
+    table, separated = result.families()
+    assert ((labels >= 0) == (separated >= 0)).all()        # no pixels gained or lost
+    for clock in ("11:23:25", "11:25:35", "11:27:30"):
+        t = UTCDateTime(f"2016-06-02T{clock}") - result.start
+        assert ((joined.start < t) & (joined.end > t)).tolist() == [True, False]
+        assert ((table.start < t) & (table.end > t)).sum() == 1
+    assert len(table) == len(joined) + 2
 
 
 def test_stray_pixels_hardly_move_the_velocity():

@@ -65,16 +65,17 @@ their own units; use `scale` to convert them.
    the traces. This gives back azimuth, trace velocity and semblance (how alike the aligned
    traces are, from 0 to 1).
 3. **Detections.** Neighbouring windows and bands with high semblance and similar back azimuth
-   are grouped, and each large enough group is a detection.
+   are grouped, and each large enough group is a detection. Arrivals that each have a strongly
+   coherent core are kept apart, even if weaker sound joins them.
 
 ## Adjusting it
 
 | To... | use |
 |---|---|
-| be stricter about what counts as coherent | `result.detections(min_semblance=0.7)` |
+| keep more, or less, of the weak signal | `result.detections(min_semblance=0.5)` |
+| separate arrivals more, or less, readily | `result.detections(core=0.75)` (default 0.8; `None` never separates) |
 | adapt the threshold to the noise in each band | `result.detections(top=0.1)` (keeps the top 10%) |
 | drop small detections, or keep them | `result.detections(min_pixels=100)` |
-| split arrivals that were joined together | `result.detections(distance=1)` |
 | see every coherent window, grouped or not | `result.plot(show_all=True)` |
 | leave out the outlines round detections | `result.plot(outline=False)` |
 | mark the direction of a known source | `result.plot(source=(33.8, -110.9))` |
@@ -94,6 +95,7 @@ Treat detections that appear only there with care.
 
 - The slowness grid for infrasound is finer: 0.072 s/km instead of 0.18 s/km.
 - Arrivals from due north are no longer split in two where back azimuth jumps from 360° to 0°.
+- Arrivals with strong cores are kept apart (`core=None` gives the version 1 grouping).
 - The direction and velocity of a detection are medians, not means, so a few stray windows do
   not shift them.
 - Windows with zero slowness, which have no direction, are left out of detections.
