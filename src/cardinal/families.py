@@ -14,11 +14,17 @@ COLUMNS = ["start", "end", "fmin", "fmax", "baz", "baz_std", "velocity", "veloci
            "semblance", "pixels"]
 
 
-def _circular_mean_std(angles):
-    """Mean and standard deviation of angles in degrees, safe across north."""
-    mean = np.exp(1j * np.radians(angles)).mean()
-    spread = np.sqrt(-2 * np.log(np.clip(np.abs(mean), 1e-12, 1)))
-    return np.degrees(np.angle(mean)) % 360, np.degrees(spread)
+def _circular_std(angles):
+    """Standard deviation of angles in degrees, safe across north."""
+    mean = np.abs(np.exp(1j * np.radians(angles)).mean())
+    return np.degrees(np.sqrt(-2 * np.log(np.clip(mean, 1e-12, 1))))
+
+
+def median_direction(baz, velocity):
+    """Back azimuth and velocity of the median slowness, which stray values barely affect."""
+    angle = np.radians(baz)
+    east, north = np.median(np.sin(angle) / velocity), np.median(np.cos(angle) / velocity)
+    return float(np.degrees(np.arctan2(east, north)) % 360), float(1 / np.hypot(east, north))
 
 
 def _top_fraction(values, top):
@@ -46,7 +52,9 @@ def find_families(time, baz, velocity, semblance, bands, min_semblance=0.6, top=
         sigma_freq bands and back azimuth in sigma_baz degrees. Larger sigmas link more.
 
     Returns (table, labels). The table has one row per family, in order of start time, and
-    labels has the shape of semblance: the row number of each pixel's family, or -1.
+    labels has the shape of semblance: the row number of each pixel's family, or -1. baz and
+    velocity are those of the family's median slowness; baz_std and velocity_std are the
+    standard deviations of its pixels.
     """
     labels = np.full(semblance.shape, -1)
     since = time - time.min()
@@ -77,9 +85,9 @@ def find_families(time, baz, velocity, semblance, bands, min_semblance=0.6, top=
     rows = []
     for g in np.flatnonzero(np.bincount(group) > min_pixels):
         i, j = f[group == g], t[group == g]
-        mean, spread = _circular_mean_std(baz[i, j])
+        direction, speed = median_direction(baz[i, j], velocity[i, j])
         rows.append(([time[j].min(), time[j].max(), bands["fcenter"].values[i].min(),
-                      bands["fcenter"].values[i].max(), mean, spread, velocity[i, j].mean(),
+                      bands["fcenter"].values[i].max(), direction, _circular_std(baz[i, j]), speed,
                       velocity[i, j].std(), semblance[i, j].max(), len(i)], (i, j)))
     rows.sort(key=lambda row: row[0][0])
     for n, (_, pixel) in enumerate(rows):

@@ -11,6 +11,20 @@ import numpy as np
 from obspy.signal.invsim import cosine_taper
 
 
+def form_beam(data, x, y, rate, baz, velocity):
+    """Line up the traces for a wave from baz (degrees) at velocity (km/s), and average them.
+
+    data : array (elements, samples); x, y : positions in km. Times in the beam are those at
+    the array centre (x = y = 0).
+    """
+    east, north = -np.sin(np.radians(baz)) / velocity, -np.cos(np.radians(baz)) / velocity
+    delay = np.asarray(x) * east + np.asarray(y) * north
+    n = data.shape[1]
+    n_fft = 2 ** int(np.ceil(np.log2(n + 2 * np.abs(delay).max() * rate + 1)))  # no wrap-around
+    shift = np.exp(2j * np.pi * np.outer(delay, np.fft.rfftfreq(n_fft, 1 / rate)))
+    return np.fft.irfft((np.fft.rfft(data, n_fft, axis=1) * shift).mean(axis=0), n_fft)[:n]
+
+
 @numba.njit(parallel=True, cache=True, fastmath=True)
 def _strongest_beam(spectra, f0, df, delays):
     """Power and grid index of the strongest beam in each window.

@@ -65,6 +65,37 @@ def test_seismic_plane_wave():
     assert abs(table.baz[0] - 77) < 5 and abs(table.velocity[0] - 4) < 0.4
 
 
+def test_beam_recovers_the_wave():
+    clean, noisy = plane_wave(77, 0.34, noise=0), plane_wave(77, 0.34, noise=0.5)
+    x, y = array_coordinates(clean)
+    centre = plane_wave(77, 0.34, noise=0)[0]       # same wave, moved from element 0
+    truth = cardinal.fk.form_beam(centre.data[None], x[:1], y[:1], 20.0, 77, 0.34)
+    result = cardinal.process(noisy, fmin=0.5, fmax=2)
+    beam = result.beam(0, min_pixels=20)
+    assert abs(beam.stats.beam.baz - 77) < 2 and abs(beam.stats.beam.velocity - 0.34) < 0.01
+    same = result.beam(baz=77, velocity=0.34).data
+    middle = slice(1700, 2300)
+    assert np.std((same - truth)[middle]) < 0.5 / np.sqrt(5) * 1.15     # noise falls by sqrt(N)
+    assert 0.9 < np.dot(same[middle], truth[middle]) / np.dot(truth[middle], truth[middle]) < 1.1
+    with pytest.raises(ValueError, match="no detection 9"):
+        result.beam(9)
+    with pytest.raises(ValueError, match="both baz and velocity"):
+        result.beam(baz=77)
+
+
+def test_array_response(tmp_path):
+    st = plane_wave(0, 0.34)
+    axis, response = cardinal.array_response(st, 1.0)
+    assert response[100, 100] == pytest.approx(1) and response.max() <= 1 + 1e-9
+    assert np.allclose(response, response[::-1, ::-1])
+    _, low = cardinal.array_response(st, 0.1)
+    assert (low > 0.5).sum() > (response > 0.5).sum()      # wider peak at low frequency
+    import matplotlib
+    matplotlib.use("Agg")
+    cardinal.plot_array_response(st, 0.5, 2, show=False, filename=tmp_path / "r.png")
+    assert (tmp_path / "r.png").exists()
+
+
 def test_noise_gives_no_detections():
     st = plane_wave(0, 0.34)
     for tr in st:
@@ -114,8 +145,9 @@ def test_families_match_v1(v1_name, settings):
     bands = cardinal.make_bands(0.02, 11, windows=(30, 335.4))
     table, labels = cardinal.find_families(ref["T"], ref["B"], ref["V"], ref["S"], bands, **settings)
     v1 = ref[v1_name][np.argsort(ref[v1_name][:, 0])]
-    compare = [0, 1, 2, 3, 4, 5, 8, 9]  # velocity differs where v1 averaged in zero slowness
+    compare = [0, 1, 2, 3, 5, 8, 9]  # v1 gives the mean baz and velocity, v2 the median
     assert np.allclose(table.values[:, compare], v1[:, compare], atol=1e-3)
+    assert (np.abs(table.baz - v1[:, 4]) < table.baz_std / 2).all()
     assert [(labels == n).sum() for n in table.index] == list(table.pixels)
 
 
@@ -126,6 +158,15 @@ def test_arrival_from_north_is_one_family():
     table, _ = cardinal.find_families(ref["T"], ref["B"], ref["V"], ref["S"], bands)
     north = (table.baz > 350) | (table.baz < 10)
     assert north.sum() == 1
+
+
+def test_stray_pixels_hardly_move_the_velocity():
+    bands = cardinal.make_bands(0.5, 4)
+    shape = (len(bands), 30)
+    baz, velocity = np.full(shape, 359.0), np.full(shape, 0.35)
+    velocity[::3, ::3] = 2.0
+    table, _ = cardinal.find_families(np.arange(30.0), baz, velocity, np.ones(shape), bands)
+    assert table.velocity[0] == pytest.approx(0.35) and table.baz[0] == pytest.approx(359)
 
 
 def test_load_checks(tmp_path):

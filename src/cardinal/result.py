@@ -3,11 +3,12 @@
 import numba
 import numpy as np
 import pandas as pd
+from obspy.core import AttribDict
 
 from .bands import make_bands
-from .data import array_coordinates
-from .families import find_families
-from .fk import sliding_fk
+from .data import array_centre, array_coordinates
+from .families import find_families, median_direction
+from .fk import form_beam, sliding_fk
 
 # Slowness grids in s/km: half-width and step
 GRIDS = {"infrasound": (3.6, 0.072), "seismic": (0.5, 0.01)}
@@ -97,13 +98,51 @@ class Result:
         Takes the settings of `find_families`; the ones to try first are min_semblance and
         min_pixels. Columns: start and end (UTC, centres of the first and last windows), fmin
         and fmax (Hz), baz and baz_std (degrees), velocity and velocity_std (km/s), semblance
-        (largest) and pixels.
+        (largest) and pixels. baz and velocity are medians, so a few stray pixels hardly move
+        them, but the standard deviations do feel them.
         """
         table, _ = self.families(**settings)
         for column in ("start", "end"):
             table[column] = pd.to_datetime(
                 [(self.start + t).datetime for t in table[column]]).round("ms")
         return table
+
+    def beam(self, detection=None, baz=None, velocity=None, **settings):
+        """Line up the traces for one direction and average them, which brings out the signal.
+
+        detection : row number in the table from `detections`. Give it the same settings as
+            that table, since they change the numbering. The beam uses the baz and velocity
+            in the table.
+        baz, velocity : a direction (degrees) and trace velocity (km/s), instead of a detection.
+
+        Returns an ObsPy Trace covering the whole recording, unfiltered apart from removing the
+        mean, in the units of the data. Times are those at the array centre. Its stats.beam
+        holds the baz and velocity used.
+        """
+        if detection is not None:
+            if baz is not None or velocity is not None:
+                raise ValueError("give either a detection, or baz and velocity, not both")
+            table, labels = self.families(**settings)
+            if detection not in table.index:
+                raise ValueError(f"no detection {detection}: there are {len(table)}, "
+                                 "numbered from 0")
+            pixels = labels == detection
+            baz, velocity = median_direction(self.baz[pixels], self.velocity[pixels])
+        elif baz is None or velocity is None:
+            raise ValueError("give a detection number, or both baz and velocity")
+        elif settings:
+            raise ValueError(f"unknown options: {', '.join(settings)}")
+        data = np.array([tr.data for tr in self.st], float)
+        data -= data.mean(axis=1, keepdims=True)
+        trace = self.st[0].copy()
+        trace.data = form_beam(data, *array_coordinates(self.st), trace.stats.sampling_rate,
+                               baz, velocity)
+        latitude, longitude = array_centre(self.st)
+        trace.stats.station = "BEAM"
+        trace.stats.pop("sac", None)
+        trace.stats.coordinates = AttribDict(latitude=latitude, longitude=longitude)
+        trace.stats.beam = AttribDict(baz=baz, velocity=velocity)
+        return trace
 
     def plot(self, **options):
         """Plot waveform, back azimuth, velocity and semblance (see `cardinal.plotting.plot`)."""
